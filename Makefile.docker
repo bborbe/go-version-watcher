@@ -6,6 +6,15 @@ BUILD_TARGET ?= local
 
 DOCKER_REGISTRY ?= docker.io
 
+# The cluster build script is shared: it lives in bborbe/coding and is fetched at
+# build time, so a change to it is one PR there instead of one PR in every repo.
+# Only build-cluster.sh and build-job.yaml are fetched; cluster-alias.sh stays
+# vendored (the parse-time BUILD_TARGET probe sources it) and is copied into the
+# fetch dir, so the probe and the build can never resolve different aliases.
+BUILD_SCRIPTS_URL ?= https://raw.githubusercontent.com/bborbe/coding/master/hack
+BUILD_SCRIPTS_DIR ?= $(CURDIR)/.build-scripts
+PUSH ?= true
+
 ifeq ($(VERSION),)
 	VERSION := $(shell git describe --tags `git rev-list --tags --max-count=1`)
 endif
@@ -59,15 +68,21 @@ else
 build:
 	@$(if $(filter command line environment,$(origin VERSION)),,$(error the cluster arm needs an explicit VERSION; pass VERSION=<scratch-tag>))
 	@echo "building $(DOCKER_REGISTRY)/bborbe/$(SERVICE):$(VERSION) in cluster $(BUILD_TARGET)"
+	@mkdir -p $(BUILD_SCRIPTS_DIR)
+	@curl -fsSL --retry 3 -H 'Cache-Control: no-cache' -o $(BUILD_SCRIPTS_DIR)/build-cluster.sh $(BUILD_SCRIPTS_URL)/build-cluster.sh
+	@curl -fsSL --retry 3 -H 'Cache-Control: no-cache' -o $(BUILD_SCRIPTS_DIR)/build-job.yaml $(BUILD_SCRIPTS_URL)/build-job.yaml
+	@cp hack/cluster-alias.sh $(BUILD_SCRIPTS_DIR)/
+	@chmod +x $(BUILD_SCRIPTS_DIR)/build-cluster.sh
+	@if command -v sha256sum >/dev/null 2>&1; then sha256sum $(BUILD_SCRIPTS_DIR)/build-cluster.sh; else shasum -a 256 $(BUILD_SCRIPTS_DIR)/build-cluster.sh; fi
 	BUILD_TARGET='$(BUILD_TARGET)' \
 	REPO_URL='https://github.com/bborbe/go-version-watcher.git' \
 	REF='$(REF)' \
 	TAG='$(VERSION)' \
 	DOCKERFILE='Dockerfile' \
 	IMAGE='$(DOCKER_REGISTRY)/bborbe/$(SERVICE)' \
-	PUSH='true' \
+	PUSH='$(PUSH)' \
 	PUSH_SECRET='buildkit-push' \
-	hack/build-cluster.sh
+	$(BUILD_SCRIPTS_DIR)/build-cluster.sh
 endif
 
 ifeq ($(BUILD_TARGET),local)
