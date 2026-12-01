@@ -11,3 +11,4 @@
 /specs/log
 /prompts/in-progress/*.lock
 /specs/in-progress/*.lock
+/.build-scripts
